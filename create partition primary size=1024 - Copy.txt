@@ -1,0 +1,4 @@
+create partition primary size=1024  # Size in MB for the visible partition
+format fs=fat32 quick
+assign letter=z
+
