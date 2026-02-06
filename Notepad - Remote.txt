@@ -1,0 +1,73 @@
+# Path to installer (shared location accessible by all servers)
+$InstallerPath = "C:\Downloads\npp.8.9.1.Installer.x64.exe"
+
+# Path to text file containing server names (one per line)
+$ServerListFile = "C:\Scripts\Servers.txt"
+
+# Read servers from file
+$Servers = Get-Content $ServerListFile
+
+# Prepare results
+$Results = @()
+
+foreach ($Server in $Servers) {
+    try {
+        # Query current version remotely
+        $CurrentVersion = Invoke-Command -ComputerName $Server -ScriptBlock {
+            $app = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" |
+                   Where-Object { $_.DisplayName -like "Notepad++*" }
+            if ($app) { $app.DisplayVersion } else { "Not Installed" }
+        }
+
+        $Status = "Already Latest"
+        $NewVersion = $CurrentVersion  # initialize
+
+        if ($CurrentVersion -eq "Not Installed") {
+            $Status = "Notepad++ Not Found"
+        }
+        else {
+            # Run installer if file exists
+            if (Test-Path $InstallerPath) {
+                Invoke-Command -ComputerName $Server -ScriptBlock {
+                    Start-Process -FilePath $using:InstallerPath -ArgumentList "/S" -Wait
+                }
+
+                # Query version again after install
+                $NewVersion = Invoke-Command -ComputerName $Server -ScriptBlock {
+                    $app = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" |
+                           Where-Object { $_.DisplayName -like "Notepad++*" }
+                    if ($app) { $app.DisplayVersion } else { "Not Installed" }
+                }
+
+                if ($NewVersion -ne $CurrentVersion) {
+                    $Status = "Upgraded"
+                } else {
+                    $Status = "Upgrade Failed or Already Latest"
+                }
+            }
+            else {
+                $Status = "Installer Not Found"
+            }
+        }
+
+        # Add to results
+        $Results += [PSCustomObject]@{
+            ServerName     = $Server
+            CurrentVersion = $CurrentVersion
+            NewVersion     = $NewVersion
+            Status         = $Status
+        }
+    }
+    catch {
+        $Results += [PSCustomObject]@{
+            ServerName     = $Server
+            CurrentVersion = "Unknown"
+            NewVersion     = "Unknown"
+            Status         = "Error: $_"
+        }
+    }
+}
+
+# Export results to CSV and show table
+$Results | Export-Csv "NotepadPP_Remote_Upgrade_Report.csv" -NoTypeInformation
+$Results | Format-Table -AutoSize
