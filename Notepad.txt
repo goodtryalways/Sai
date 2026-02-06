@@ -1,0 +1,29 @@
+# Define installer path
+$InstallerPath = "C:\Downloads\npp.8.9.1.Installer.x64.exe"
+
+# Extract new version from installer filename
+$NewVersion = ($InstallerPath -split "npp\.")[1] -split "\.Installer" | Select-Object -First 1
+
+# Get current version from registry
+$App = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" |
+       Where-Object { $_.DisplayName -like "Notepad++*" }
+
+$CurrentVersion = if ($App) { $App.DisplayVersion } else { "Not Installed" }
+
+$Status = "Already Latest"
+if ($CurrentVersion -ne $NewVersion) {
+    Start-Process -FilePath $InstallerPath -ArgumentList "/S" -Wait
+    $Status = "Upgraded"
+}
+
+# Build result object
+$Result = [PSCustomObject]@{
+    ServerName     = $env:COMPUTERNAME
+    CurrentVersion = $CurrentVersion
+    NewVersion     = $NewVersion
+    Status         = $Status
+}
+
+# Output to console and CSV
+$Result | Format-Table -AutoSize
+$Result | Export-Csv "NotepadPP_Local_Upgrade_Report.csv" -NoTypeInformation
